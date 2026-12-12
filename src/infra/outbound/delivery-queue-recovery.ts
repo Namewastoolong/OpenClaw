@@ -949,7 +949,8 @@ async function drainQueuedEntry(
     const stopped = isOutboundDeliveryAdmissionClosedError(err);
     if (
       stopped ||
-      (!hasSendEvidence &&
+      (!entry.countOfflineAttempts &&
+        !hasSendEvidence &&
         owner.custody === "held" &&
         isProvenBatchNotSent(err, payloadOutcomes, isDeliveryWaitingForConnection))
     ) {
@@ -1214,6 +1215,9 @@ async function processQueuedRecovery(
     stateContext,
     internalDeliver,
   );
+  if (result === "deferred" && context.kind === "startup") {
+    context.summary.deferredBackoff += 1;
+  }
   return result === "stopped" ? "stop" : "continue";
 }
 
