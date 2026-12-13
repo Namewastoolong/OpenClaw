@@ -148,6 +148,15 @@ export function writeTrial(trial: Trial, prefix = resolvePrefix()): Promise<void
   return atomicJson(path.join(prefix, "releases", ".trial"), trial);
 }
 
+export async function removePendingTrial(runId: string, prefix = resolvePrefix()): Promise<void> {
+  const trial = await readTrial(prefix);
+  if (trial?.phase !== "pending" || trial.attempts !== 0 || trial.runId !== runId) {
+    throw new Error(`The update trial changed before it could be retired (${runId}).`);
+  }
+  await fs.rm(path.join(prefix, "releases", ".trial"));
+  await syncDirectoryIfSupported(path.join(prefix, "releases"));
+}
+
 export async function createTrialPending(
   input: Pick<
     Trial,

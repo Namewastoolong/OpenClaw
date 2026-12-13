@@ -484,8 +484,11 @@ keep these invariants. Implementation details and rationale are
 - **Keep service ownership.** Revalidate the selected installation and native
   service before activation, keep a resident-launcher-owned service on that
   owner, and leave node-only package installs on their existing update route.
+  A node-only package that still holds an unstarted pending trial for that same
+  installation returns to its package installer after the trial's run settles
+  as interrupted; started trials and real release slots keep the release owner.
   Owners: `src/update/convert-service.ts`, `src/update/convert-service.test.ts`,
-  `src/update/cli.system-service.test.ts`.
+  `src/update/cli.system-service.test.ts`, `src/update/installation-identity.ts`.
 - **Preserve the launcher boundary.** The launcher's frozen fields and trial IPC
   are pinned by `src/update/frozen-contract.test.ts`; launcher format or IPC
   changes are protocol/version bumps and need explicit approval under `AGENTS.md`.
@@ -744,6 +747,16 @@ The Mac app's node worker releases its SQLite reader after each read. An older
 app can keep the reader open. If an in-place update names that worker during
 candidate admission, the Gateway is still serving its previous version. Quit
 OpenClaw.app, rerun `openclaw update`, and reopen the app.
+
+A node-only package install can keep a Gateway update that was prepared before
+its node service existed and never started. Earlier updaters then report the
+update as prepared but not active on every run, and the CLI version does not
+change. `openclaw update` now records that unstarted update as interrupted,
+removes it, and updates the package through its package manager. A Gateway
+service, a started update, or a converted release keeps the Gateway update
+route. On an affected older version, stop the node and install a release with
+this fix once through the same package manager (for example,
+`npm i -g openclaw@latest`); later updates use `openclaw update`.
 
 When the target Doctor contains the node-launcher repair, it also replaces a
 legacy direct `dist/index.js node run` service command with the node launcher

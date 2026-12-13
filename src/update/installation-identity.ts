@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { UpdateRunParams } from "../../packages/gateway-protocol/src/index.js";
@@ -14,6 +15,7 @@ import { classifyOpenClawArgv } from "../infra/gateway-process-argv.js";
 import { servingGitReleaseSlot } from "../infra/git-release-paths.js";
 import { compareSemverStrings } from "../infra/npm-registry-spec.js";
 import { readPackageVersion } from "../infra/package-json.js";
+import { readPackageReleaseSlotSync } from "../infra/package-release-slot-path.js";
 import { sameFsObject } from "../infra/path-case.js";
 import { resolveUpdateInstallKind } from "../infra/update-check.js";
 import { resolveUpdateSqlitePath } from "../infra/update-database-path.js";
@@ -26,10 +28,12 @@ import {
 } from "../infra/update-managed-service-handoff-lease.js";
 import { resolveLegacyGatewayManagedUpdateLeaseDatabasePath } from "../infra/update-managed-service-handoff-legacy-store.js";
 import { readPackageForwardingLauncher } from "../infra/update-npm-frontend.js";
+import { getUpdateRun } from "../infra/update-run-reader.js";
+import { finishUpdateRun } from "../infra/update-run-write.js";
 import { ignoreNonCleanupCommandError } from "../process/exec-result.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { VERSION } from "../version.js";
-import { resolvePrefix } from "./store.js";
+import { acquireUpdateLock, readTrial, removePendingTrial, resolvePrefix } from "./store.js";
 
 type CheckoutIdentity = NonNullable<UpdateRunParams["checkout"]>;
 
@@ -137,6 +141,51 @@ export async function isNodeOnlyUpdateInstallation(
       .then((owner) => !owner)
       .catch(ignoreNonCleanupCommandError)) === true
   );
+}
+
+export async function retireNodeOnlyPendingTrial(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+  timeoutMs = 10_000,
+): Promise<boolean> {
+  const prefix = resolvePrefix(env);
+  const unstarted = async () => {
+    const trial = await readTrial(prefix);
+    if (
+      trial?.v !== 2 ||
+      trial.phase !== "pending" ||
+      trial.attempts !== 0 ||
+      readPackageReleaseSlotSync(servingGitReleaseSlot(prefix))
+    ) {
+      return undefined;
+    }
+    const [previous, current] = await Promise.all(
+      [path.resolve(prefix, trial.previous), root].map((entry) =>
+        fs.realpath(entry).catch(ignoreMissingPath),
+      ),
+    );
+    return previous && previous === current ? trial : undefined;
+  };
+  if (!(await unstarted()) || !(await isNodeOnlyUpdateInstallation(env))) {
+    return false;
+  }
+  const lock = await acquireUpdateLock({ runId: randomUUID(), deadlineMs: timeoutMs }, prefix);
+  if (!lock.acquired) {
+    return false;
+  }
+  try {
+    const trial = await unstarted();
+    if (!trial) {
+      return false;
+    }
+    if (getUpdateRun(trial.runId, { env })?.status === "running") {
+      finishUpdateRun(trial.runId, { status: "failed", reason: "interrupted" }, { env });
+    }
+    await removePendingTrial(trial.runId, prefix);
+    return true;
+  } finally {
+    await lock.release();
+  }
 }
 
 async function sameUpdateStateDirectory(left: string, right: string): Promise<boolean> {

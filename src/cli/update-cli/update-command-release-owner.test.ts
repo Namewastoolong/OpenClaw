@@ -5,6 +5,8 @@ import { git } from "../../agents/worktrees/git-fixture.test-support.js";
 import type * as ServiceModule from "../../daemon/service.js";
 import type * as LockProcessModule from "../../infra/gateway-lock-process.js";
 import type * as LockModule from "../../infra/gateway-lock.js";
+import { createUpdateRun } from "../../infra/update-run-ledger.js";
+import { getUpdateRun } from "../../infra/update-run-reader.js";
 import type * as RecoveryAdmissionModule from "../../infra/update-run-recovery-admission.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../../test-utils/temp-home.js";
 import type * as ReleaseCliModule from "../../update/cli.js";
@@ -12,7 +14,7 @@ import {
   checkUpdateInstallationSlot,
   readGitPinInstallation,
 } from "../../update/installation-identity.js";
-import { readTrial, resolvePrefix } from "../../update/store.js";
+import { readTrial, resolvePrefix, writeTrial, type Trial } from "../../update/store.js";
 import * as gatewayProbe from "../daemon-cli/restart-health-probe.js";
 import type * as SharedModule from "./shared.js";
 import type * as AdmissionModule from "./update-command-admission-report.js";
@@ -235,6 +237,57 @@ it.each(["package", "git"] as const)(
     await expect(fs.stat(resolvePrefix())).rejects.toMatchObject({ code: "ENOENT" });
   },
 );
+
+async function unstartedTrial(patch: Partial<Trial> = {}) {
+  const run = createUpdateRun({ trigger: "cli", before: { version: "1.0.0" } });
+  const trial: Trial = {
+    v: 2,
+    runId: run.runId,
+    phase: "pending",
+    target: "releases/staged/openclaw",
+    previous: facts.root,
+    version: "1.0.1",
+    createdAt: 0,
+    attempts: 0,
+    ...patch,
+  };
+  await writeTrial(trial);
+  return trial;
+}
+
+it("returns a node-only package with an unstarted Gateway trial to its installer", async () => {
+  facts.gateway = false;
+  facts.node = true;
+  const trial = await unstartedTrial();
+  await updateCommand({ ...options(), dryRun: true });
+  expect(await readTrial()).toEqual(trial);
+  await updateCommand(options());
+  expect(legacy).toHaveBeenCalledTimes(2);
+  expect(release).not.toHaveBeenCalled();
+  expect(await readTrial()).toBeNull();
+  expect(getUpdateRun(trial.runId)).toMatchObject({
+    status: "failed",
+    reason: "interrupted",
+  });
+});
+
+it.each([
+  ["a Gateway definition", { gateway: true }, {}],
+  ["a started trial", {}, { phase: "trial", attempts: 1 }],
+  ["another installation", {}, { previous: "/elsewhere/openclaw" }],
+  ["a serving release slot", { slot: true }, {}],
+] as const)("keeps the release owner for %s", async (_name, host, patch) => {
+  facts.gateway = "gateway" in host;
+  facts.node = true;
+  if ("slot" in host) {
+    await converted();
+  }
+  const trial = await unstartedTrial(patch);
+  await updateCommand({ ...options(), restart: false });
+  expect(release).toHaveBeenCalledOnce();
+  expect(legacy).not.toHaveBeenCalled();
+  expect(await readTrial()).toEqual(trial);
+});
 
 it.each(["1.2.3", "beta", "./openclaw.tgz", "npm:openclaw@1.2.3"])(
   "keeps documented package target %s on its release owner",
