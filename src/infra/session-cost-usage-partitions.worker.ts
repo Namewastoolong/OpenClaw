@@ -146,6 +146,11 @@ export type SessionUsageRowsWrite = {
   removedDates?: readonly string[];
   replace: boolean;
   untimestamped: SessionUsageRows;
+  /**
+   * A full recount whose rows replace the stored ones even when transcript appends own them:
+   * those rows can carry history an older build miscounted (`session-cost-usage-fork-recount`).
+   */
+  recount?: true;
 };
 
 /**
@@ -195,6 +200,7 @@ export function writeSessionUsageRowsInDatabase(
     // (`applyTranscriptEventUsageInTransaction`); the scanner replaces them only once that
     // chain breaks: a rewrite, an older build's append, a change of prices or of counting rules.
     const ownedAppliedSeq =
+      !write.recount &&
       stored?.applied_seq != null &&
       factColumns.applied_seq !== null &&
       stored.applied_seq >= factColumns.applied_seq &&
