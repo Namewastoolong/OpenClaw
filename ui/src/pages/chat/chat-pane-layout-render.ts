@@ -235,10 +235,9 @@ export abstract class ChatPaneLayoutRender extends ChatPaneHeaderLayout {
       get showNewMessages() {
         return canShowNewMessages && chatProps.showNewMessages;
       },
-      mobileActivities: mobileHost
-        ? this.mobileChatActivities(state, selectedSession, chatProps)
-        : this.inputRegion === "dock" && !this.subagentReader
-          ? this.homeDockChatActivities(state, selectedSession, chatProps)
+      mobileActivities:
+        mobileHost || (this.inputRegion === "dock" && !this.subagentReader)
+          ? this.mobileChatActivities(state, selectedSession, chatProps)
           : undefined,
       mobileKeyboardVisible: mobileHost?.keyboardVisible,
       onComposerEditingChange: mobileHost?.onComposerEditingChange,

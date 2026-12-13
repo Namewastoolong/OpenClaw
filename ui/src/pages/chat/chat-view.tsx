@@ -174,7 +174,14 @@ function ChatComposerView(input: ChatViewInput) {
     const card = input.props.progressCard;
     return {
       presented: input.presented,
-      navigates: destinations.navigates,
+      // The Home dock has no Details; its pills open this conversation's full page instead.
+      navigate: input.props.mobileComposer
+        ? undefined
+        : () =>
+            input.props.onOpenSessionLink?.({
+              sessionKey: input.props.sessionKey,
+              agentId: input.props.currentAgentId,
+            }),
       approvalPending: Boolean(input.props.inlineApproval),
       subagents: destinations?.onOpenSubagents
         ? { activities: listSubagents(input.props), onOpen: destinations.onOpenSubagents }

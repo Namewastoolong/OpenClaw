@@ -15,8 +15,8 @@ type OpenActivity = (source: HTMLButtonElement) => void;
 
 /** Mount in the native mobile presentation or the Home dock, not a narrow desktop pane. */
 export type ChatActivityPillsProps = {
-  /** Opening a pill navigates instead of presenting a details dialog. */
-  navigates?: boolean;
+  /** Pills navigate instead of opening details: pull requests on GitHub, others here. */
+  navigate?: () => void;
   onLayout?: (layout: ComposerActivityLayout, detached?: boolean) => void;
   presented: boolean;
   approvalPending: boolean;
