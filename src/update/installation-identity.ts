@@ -29,6 +29,7 @@ import {
 import { resolveLegacyGatewayManagedUpdateLeaseDatabasePath } from "../infra/update-managed-service-handoff-legacy-store.js";
 import { readPackageForwardingLauncher } from "../infra/update-npm-frontend.js";
 import { getUpdateRun } from "../infra/update-run-reader.js";
+import { assertUpdateRecoveryAdmission } from "../infra/update-run-recovery-admission.js";
 import { finishUpdateRun } from "../infra/update-run-write.js";
 import { ignoreNonCleanupCommandError } from "../process/exec-result.js";
 import { runCommandWithTimeout } from "../process/exec.js";
@@ -178,6 +179,7 @@ export async function retireNodeOnlyPendingTrial(
     if (!trial) {
       return false;
     }
+    await assertUpdateRecoveryAdmission({ env });
     if (getUpdateRun(trial.runId, { env })?.status === "running") {
       finishUpdateRun(trial.runId, { status: "failed", reason: "interrupted" }, { env });
     }

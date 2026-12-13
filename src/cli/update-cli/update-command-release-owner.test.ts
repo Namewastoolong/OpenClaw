@@ -44,6 +44,7 @@ const release = vi.hoisted(() =>
   vi.fn<typeof ReleaseCliModule.runReleaseUpdateCli>(async () => undefined),
 );
 const legacy = vi.hoisted(() => vi.fn(async () => {}));
+const recovery = vi.hoisted(() => vi.fn(async () => {}));
 
 // Routing owns these decisions; external preparation and activation do no work in this fixture.
 vi.mock("../../update/cli.js", async (original) => ({
@@ -91,7 +92,7 @@ vi.mock("./update-command-immutable.js", async (original) => ({
 }));
 vi.mock("../../infra/update-run-recovery-admission.js", async (original) => ({
   ...(await original<typeof RecoveryAdmissionModule>()),
-  assertUpdateRecoveryAdmission: async () => {},
+  assertUpdateRecoveryAdmission: recovery,
 }));
 vi.mock("./update-command-run.js", async (original) => ({
   ...(await original<typeof RunModule>()),
@@ -149,6 +150,7 @@ beforeEach(async () => {
   await packageAt(facts.root);
   release.mockClear();
   legacy.mockClear();
+  recovery.mockReset();
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -269,6 +271,17 @@ it("returns a node-only package with an unstarted Gateway trial to its installer
     status: "failed",
     reason: "interrupted",
   });
+});
+
+it("keeps an unstarted Gateway trial while database recovery is pending", async () => {
+  facts.gateway = false;
+  facts.node = true;
+  recovery.mockRejectedValue(new Error("database recovery pending"));
+  const trial = await unstartedTrial();
+  await expect(updateCommand(options())).rejects.toThrow("database recovery pending");
+  expect(await readTrial()).toEqual(trial);
+  expect(getUpdateRun(trial.runId)).toMatchObject({ status: "running" });
+  expect(legacy).not.toHaveBeenCalled();
 });
 
 it.each([
