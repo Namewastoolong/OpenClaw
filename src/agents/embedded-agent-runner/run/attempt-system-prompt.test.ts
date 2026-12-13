@@ -331,7 +331,7 @@ describe("buildAttemptSystemPrompt", () => {
               runId: `prefix-${kind}-run`,
               childSessionKey,
               childAgentId: "main",
-              spawnMode,
+              spawnMode: "session",
               endedAt: 2,
             });
           }
@@ -388,9 +388,12 @@ describe("buildAttemptSystemPrompt", () => {
             ]) {
               expect(system).toContain(rule);
             }
-            expect(system.includes("This session may end once you finish; that is normal.")).toBe(
-              spawnMode === "run",
-            );
+            expect(system).not.toContain("This session may end once you finish");
+            expect(
+              JSON.stringify(payload.messages).includes(
+                "This session may end once you finish; that is normal.",
+              ),
+            ).toBe(spawnMode === "run");
             expect(system).not.toContain("apply only to this turn");
             expect(system).not.toContain("Inspect synthetic inputs.");
             expect(system.match(/(?<!#)# Subagent Context/g)).toHaveLength(1);
