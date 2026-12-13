@@ -141,7 +141,6 @@ function prepareOpenAIResponsesReasoningItemForReplay(
 export { encodeTextSignatureV1 } from "../utils/text-signature.js";
 
 function responsesAssistantTurnKey(message: AssistantHistoryMessage) {
-  // Early fragments keep this identity when the provider ID arrives at completion.
   const id = message.turnId || message.responseId;
   return id ? `${message.provider}:${message.api}:${message.model}:${id}` : undefined;
 }
@@ -190,7 +189,6 @@ function orderResponsesAsyncToolResults(source: Context["messages"]): Context["m
 
 const responsesInputSource = Symbol("openclaw.responsesInputSource");
 
-/** Source identity survives payload spreads but never enters serialized provider input. */
 export function bindResponsesInputMessage(
   source: Extract<Context["messages"][number], { role: "user" }>,
 ): (input: unknown) => boolean {
@@ -228,8 +226,6 @@ export type ConvertResponsesMessagesOptions = {
   onItemRecovery?: () => void;
 };
 
-// Weak source keys release projections with history. Keep a bounded set of route/position
-// variants so interleaved requests reuse their own result without retaining every route.
 type ResponsesMessageSource = Context["messages"][number] | PreparedSystemPrompt;
 const messageProjections = new WeakMap<ResponsesMessageSource, Map<string, ResponseInput>>();
 
@@ -248,7 +244,6 @@ function publishResponsesProjection(
   messageProjections.set(source, projections);
 }
 
-/** Detach hook-editable JSON containers while retaining scalar strings. */
 export function cloneResponsesInputForPayloadHook<T>(value: T): T {
   if (!value || typeof value !== "object") {
     return value;
@@ -257,7 +252,6 @@ export function cloneResponsesInputForPayloadHook<T>(value: T): T {
     // SAFETY: Copying converter-owned JSON preserves the array shape and every member's type.
     return value.map(cloneResponsesInputForPayloadHook) as T;
   }
-  // Non-wire source/provenance symbols retain identity through payload spreads.
   const copy = { ...value };
   for (const key of Object.keys(copy)) {
     Reflect.set(copy, key, cloneResponsesInputForPayloadHook(Reflect.get(value, key)));
@@ -336,8 +330,6 @@ function convertResponsesMessagesWithStyle(
           normalizeSameModelToolCallIds: shouldNormalizeSameModelToolCallIds,
           preserveUnframedToolResults: preparedRequestSuffix.has(context),
         });
-  // Results are durable when jobs finish, but Responses continuation must replay
-  // every output fragment before adding results to that response's input suffix.
   const transformedMessages = orderResponsesAsyncToolResults(
     transformMessages(replayPlan.messages),
   );
@@ -424,8 +416,6 @@ function convertResponsesMessagesWithStyle(
             block.thinkingSignature &&
             (providerStyle || block.thinkingSignature.startsWith("{"))
           ) {
-            // Persisted signatures are provider-owned data. Skip malformed or unrelated
-            // shapes so one corrupt history item cannot prevent the next request.
             let reasoningItem: unknown;
             try {
               reasoningItem = JSON.parse(block.thinkingSignature);
@@ -441,14 +431,9 @@ function convertResponsesMessagesWithStyle(
               readOpenAIResponsesReasoningReplayBlockMetadata(isRecord(block) ? block : {}),
               providerStyle ? { preserveUnattributedEncryptedContent: true } : undefined,
             );
-            // OpenAI's store records replayed ciphertext under its ID. An ID from a store:false
-            // or compacted turn names no stored record, so the second stored replay fails with
-            // item_conflict. Ciphertext is self-contained; dependent message and call IDs follow.
-            // Foundry instead validates ciphertext against its original ID.
             if (replayableReasoningItem.encrypted_content && (nativeOpenAI || !replayItemIds)) {
               delete replayableReasoningItem.id;
             } else if (
-              // Summaries alone cannot verify stateless reasoning and poison the next cached continuation.
               !replayItemIds ||
               (!providerStyle &&
                 model.provider === "github-copilot" &&
@@ -467,12 +452,10 @@ function convertResponsesMessagesWithStyle(
           let msgId: string | undefined;
           if (replayItemIds) {
             if (textSignature?.id) {
-              // Signed text can only replay its ID after its reasoning ID.
               msgId = previousReasoningHasId ? textSignature.id : undefined;
             } else {
               if (!textFallbackId) {
                 const sourceTurnKey = responsesAssistantTurnKey(msg);
-                // Async prefixes own a call; the final tail has none. Both survive history pruning.
                 const sourceFragmentId = msg.content.find((item) => item.type === "toolCall")?.id;
                 textFallbackId = sourceTurnKey
                   ? `msg_${shortHash(JSON.stringify([sourceTurnKey, sourceFragmentId]))}`
@@ -488,8 +471,6 @@ function convertResponsesMessagesWithStyle(
           if (msgId && msgId.length > OPENAI_RESPONSES_REPLAY_ITEM_ID_MAX_LENGTH) {
             msgId = `msg_${shortHash(msgId)}`;
           }
-          // Source links are OpenClaw's rendering, not provider output. Replaying the
-          // provider text keeps history equal to the stored response for continuation.
           const sources = textSignature?.sources;
           const providerText =
             sources && block.text.endsWith(sources)
@@ -515,7 +496,6 @@ function convertResponsesMessagesWithStyle(
           const separatorIndex = block.id.indexOf("|");
           const callId = separatorIndex === -1 ? block.id : block.id.slice(0, separatorIndex);
           const itemIdRaw = separatorIndex === -1 ? undefined : block.id.slice(separatorIndex + 1);
-          // Orphan fc_* ids can be rejected; omit them on the wire without rewriting history.
           const itemId =
             replayItemIds &&
             (!itemIdRaw?.startsWith("fc_") || (seenReplayableReasoning && !isDifferentModel))
@@ -528,7 +508,6 @@ function convertResponsesMessagesWithStyle(
           );
           output.push({
             type: "function_call",
-            // A saved provider item is immutable, including its argument bytes.
             ...(itemId && !args.rewritten ? { id: itemId } : {}),
             call_id: replayCallId(callId),
             name: block.name,
@@ -538,8 +517,6 @@ function convertResponsesMessagesWithStyle(
           previousReasoningHasId = false;
         }
       }
-      // Completed encrypted reasoning is self-contained, including steered async
-      // fragments. After route checks strip ciphertext, bare ids still need a following item.
       while (true) {
         const last = output.at(-1);
         if (
@@ -614,7 +591,6 @@ function convertResponsesMessagesWithStyle(
     model.input.includes("image"),
   ]);
   for (const msg of replayMessages) {
-    // The recovery receipt anchors only the rejected past. New output keeps its IDs.
     if (
       msg.role === "assistant" &&
       replayPlan.anchor &&
@@ -626,7 +602,6 @@ function convertResponsesMessagesWithStyle(
       !pastRecoveryBoundary || (msg.role === "toolResult" && recoveredCalls?.has(msg.toolCallId))
         ? replayPlan.anchor
         : undefined;
-    // Delayed async results keep their call's repair identity across the boundary.
     if (recoveryAnchor && msg.role === "assistant") {
       for (const block of msg.content) {
         if (block.type === "toolCall") {
@@ -634,8 +609,6 @@ function convertResponsesMessagesWithStyle(
         }
       }
     }
-    // Prepared suffix results resolve IDs against the current request's call map.
-    // Retained projections already prove source immutability. Images retain their own scalar facts.
     const projections = messageProjections.get(msg);
     const reusable =
       immutable &&
