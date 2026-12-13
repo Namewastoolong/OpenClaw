@@ -485,8 +485,9 @@ keep these invariants. Implementation details and rationale are
   service before activation, keep a resident-launcher-owned service on that
   owner, and leave node-only package installs on their existing update route.
   A node-only package that still holds an unstarted pending trial for that same
-  installation returns to its package installer after the trial's run settles
-  as interrupted; started trials and real release slots keep the release owner.
+  installation routes to its package installer unchanged; the installer settles
+  the trial's run as interrupted and removes it only at activation, after every
+  refusal. Started trials and real release slots keep the release owner.
   Owners: `src/update/convert-service.ts`, `src/update/convert-service.test.ts`,
   `src/update/cli.system-service.test.ts`, `src/update/installation-identity.ts`.
 - **Preserve the launcher boundary.** The launcher's frozen fields and trial IPC
@@ -751,10 +752,11 @@ OpenClaw.app, rerun `openclaw update`, and reopen the app.
 A node-only package install can keep a Gateway update that was prepared before
 its node service existed and never started. Earlier updaters then report the
 update as prepared but not active on every run, and the CLI version does not
-change. `openclaw update` now records that unstarted update as interrupted,
-removes it, and updates the package through its package manager. A Gateway
-service, a started update, or a converted release keeps the Gateway update
-route. On an affected older version, stop the node and install a release with
+change. `openclaw update` now updates the package through its package manager
+and, when it replaces the package, records that unstarted update as interrupted
+and removes it. A cancelled, refused or failed update leaves it in place. A
+Gateway service, a started update, or a converted release keeps the Gateway
+update route. On an affected older version, stop the node and install a release with
 this fix once through the same package manager (for example,
 `npm i -g openclaw@latest`); later updates use `openclaw update`.
 

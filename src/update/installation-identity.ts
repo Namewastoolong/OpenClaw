@@ -28,13 +28,13 @@ import {
 } from "../infra/update-managed-service-handoff-lease.js";
 import { resolveLegacyGatewayManagedUpdateLeaseDatabasePath } from "../infra/update-managed-service-handoff-legacy-store.js";
 import { readPackageForwardingLauncher } from "../infra/update-npm-frontend.js";
+import { UpdatePreMutationError } from "../infra/update-pre-mutation-error.js";
 import { getUpdateRun } from "../infra/update-run-reader.js";
-import { assertUpdateRecoveryAdmission } from "../infra/update-run-recovery-admission.js";
 import { finishUpdateRun } from "../infra/update-run-write.js";
 import { ignoreNonCleanupCommandError } from "../process/exec-result.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { VERSION } from "../version.js";
-import { acquireUpdateLock, readTrial, removePendingTrial, resolvePrefix } from "./store.js";
+import { acquireUpdateLock, readTrial, removeTrial, resolvePrefix } from "./store.js";
 
 type CheckoutIdentity = NonNullable<UpdateRunParams["checkout"]>;
 
@@ -144,47 +144,62 @@ export async function isNodeOnlyUpdateInstallation(
   );
 }
 
+async function readUnstartedNodeOnlyTrial(root: string, env: NodeJS.ProcessEnv) {
+  const prefix = resolvePrefix(env);
+  const trial = await readTrial(prefix);
+  if (
+    trial?.v !== 2 ||
+    trial.phase !== "pending" ||
+    trial.attempts !== 0 ||
+    readPackageReleaseSlotSync(servingGitReleaseSlot(prefix))
+  ) {
+    return undefined;
+  }
+  const [previous, current] = await Promise.all(
+    [path.resolve(prefix, trial.previous), root].map((entry) =>
+      fs.realpath(entry).catch(ignoreMissingPath),
+    ),
+  );
+  return previous && previous === current && (await isNodeOnlyUpdateInstallation(env))
+    ? trial
+    : undefined;
+}
+
+export async function hasNodeOnlyPendingTrial(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  return (await readUnstartedNodeOnlyTrial(root, env)) !== undefined;
+}
+
 export async function retireNodeOnlyPendingTrial(
   root: string,
   env: NodeJS.ProcessEnv = process.env,
   timeoutMs = 10_000,
-): Promise<boolean> {
+): Promise<void> {
   const prefix = resolvePrefix(env);
-  const unstarted = async () => {
-    const trial = await readTrial(prefix);
-    if (
-      trial?.v !== 2 ||
-      trial.phase !== "pending" ||
-      trial.attempts !== 0 ||
-      readPackageReleaseSlotSync(servingGitReleaseSlot(prefix))
-    ) {
-      return undefined;
-    }
-    const [previous, current] = await Promise.all(
-      [path.resolve(prefix, trial.previous), root].map((entry) =>
-        fs.realpath(entry).catch(ignoreMissingPath),
-      ),
-    );
-    return previous && previous === current ? trial : undefined;
-  };
-  if (!(await unstarted()) || !(await isNodeOnlyUpdateInstallation(env))) {
-    return false;
+  if ((await readTrial(prefix))?.v !== 2) {
+    return;
   }
   const lock = await acquireUpdateLock({ runId: randomUUID(), deadlineMs: timeoutMs }, prefix);
   if (!lock.acquired) {
-    return false;
+    throw new UpdatePreMutationError(
+      "update-running",
+      `Update ${lock.lock.runId} is already running.`,
+    );
   }
   try {
-    const trial = await unstarted();
+    const trial = await readUnstartedNodeOnlyTrial(root, env);
     if (!trial) {
-      return false;
+      throw new UpdatePreMutationError(
+        "update-running",
+        "A Gateway update now owns this installation. Run the update again.",
+      );
     }
-    await assertUpdateRecoveryAdmission({ env });
     if (getUpdateRun(trial.runId, { env })?.status === "running") {
       finishUpdateRun(trial.runId, { status: "failed", reason: "interrupted" }, { env });
     }
-    await removePendingTrial(trial.runId, prefix);
-    return true;
+    await removeTrial(prefix);
   } finally {
     await lock.release();
   }

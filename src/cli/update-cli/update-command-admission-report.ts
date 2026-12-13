@@ -23,8 +23,8 @@ import { SystemPackageOwnershipError } from "../../infra/update-system-package-o
 import { hasCommandProcessCleanupError } from "../../process/exec-result.js";
 import { defaultRuntime } from "../../runtime.js";
 import {
+  hasNodeOnlyPendingTrial,
   isNodeOnlyUpdateInstallation,
-  retireNodeOnlyPendingTrial,
 } from "../../update/installation-identity.js";
 import { hasReleaseUpdateOwner } from "../../update/store.js";
 import { formatCliCommand } from "../command-format.js";
@@ -148,7 +148,7 @@ export async function tryRunReleaseUpdateCommand(
       !resume &&
       prepared.installKind === "package" &&
       (owned
-        ? await retireNodeOnlyPendingTrial(prepared.discoveredRoot, env)
+        ? await hasNodeOnlyPendingTrial(prepared.discoveredRoot, env)
         : await isNodeOnlyUpdateInstallation(env))
     ) {
       return false;

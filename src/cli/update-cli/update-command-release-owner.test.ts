@@ -13,8 +13,15 @@ import type * as ReleaseCliModule from "../../update/cli.js";
 import {
   checkUpdateInstallationSlot,
   readGitPinInstallation,
+  retireNodeOnlyPendingTrial,
 } from "../../update/installation-identity.js";
-import { readTrial, resolvePrefix, writeTrial, type Trial } from "../../update/store.js";
+import {
+  acquireUpdateLock,
+  readTrial,
+  resolvePrefix,
+  writeTrial,
+  type Trial,
+} from "../../update/store.js";
 import * as gatewayProbe from "../daemon-cli/restart-health-probe.js";
 import type * as SharedModule from "./shared.js";
 import type * as AdmissionModule from "./update-command-admission-report.js";
@@ -44,7 +51,6 @@ const release = vi.hoisted(() =>
   vi.fn<typeof ReleaseCliModule.runReleaseUpdateCli>(async () => undefined),
 );
 const legacy = vi.hoisted(() => vi.fn(async () => {}));
-const recovery = vi.hoisted(() => vi.fn(async () => {}));
 
 // Routing owns these decisions; external preparation and activation do no work in this fixture.
 vi.mock("../../update/cli.js", async (original) => ({
@@ -92,7 +98,7 @@ vi.mock("./update-command-immutable.js", async (original) => ({
 }));
 vi.mock("../../infra/update-run-recovery-admission.js", async (original) => ({
   ...(await original<typeof RecoveryAdmissionModule>()),
-  assertUpdateRecoveryAdmission: recovery,
+  assertUpdateRecoveryAdmission: async () => {},
 }));
 vi.mock("./update-command-run.js", async (original) => ({
   ...(await original<typeof RunModule>()),
@@ -150,7 +156,6 @@ beforeEach(async () => {
   await packageAt(facts.root);
   release.mockClear();
   legacy.mockClear();
-  recovery.mockReset();
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -257,31 +262,54 @@ async function unstartedTrial(patch: Partial<Trial> = {}) {
   return trial;
 }
 
-it("returns a node-only package with an unstarted Gateway trial to its installer", async () => {
+it("routes a node-only package with an unstarted Gateway trial to its installer unchanged", async () => {
   facts.gateway = false;
   facts.node = true;
   const trial = await unstartedTrial();
   await updateCommand({ ...options(), dryRun: true });
-  expect(await readTrial()).toEqual(trial);
   await updateCommand(options());
   expect(legacy).toHaveBeenCalledTimes(2);
   expect(release).not.toHaveBeenCalled();
-  expect(await readTrial()).toBeNull();
-  expect(getUpdateRun(trial.runId)).toMatchObject({
-    status: "failed",
-    reason: "interrupted",
-  });
-});
-
-it("keeps an unstarted Gateway trial while database recovery is pending", async () => {
-  facts.gateway = false;
-  facts.node = true;
-  recovery.mockRejectedValue(new Error("database recovery pending"));
-  const trial = await unstartedTrial();
-  await expect(updateCommand(options())).rejects.toThrow("database recovery pending");
   expect(await readTrial()).toEqual(trial);
   expect(getUpdateRun(trial.runId)).toMatchObject({ status: "running" });
-  expect(legacy).not.toHaveBeenCalled();
+});
+
+it("retires the unstarted Gateway trial when the installer activates", async () => {
+  facts.gateway = false;
+  facts.node = true;
+  const trial = await unstartedTrial();
+  await retireNodeOnlyPendingTrial(facts.root);
+  expect(await readTrial()).toBeNull();
+  expect(getUpdateRun(trial.runId)).toMatchObject({ status: "failed", reason: "interrupted" });
+  await retireNodeOnlyPendingTrial(facts.root);
+});
+
+it.each([
+  ["a Gateway definition", { gateway: true }, {}],
+  ["a started trial", {}, { phase: "trial", attempts: 1 }],
+  ["another installation", {}, { previous: "/elsewhere/openclaw" }],
+  ["a serving release slot", { slot: true }, {}],
+  ["a running update", { locked: true }, {}],
+] as const)("refuses installer activation after %s takes the trial", async (_name, host, patch) => {
+  facts.gateway = "gateway" in host;
+  facts.node = true;
+  if ("slot" in host) {
+    await converted();
+  }
+  const trial = await unstartedTrial(patch);
+  const lock =
+    "locked" in host ? await acquireUpdateLock({ runId: "other", deadlineMs: 60_000 }) : undefined;
+  try {
+    await expect(retireNodeOnlyPendingTrial(facts.root)).rejects.toMatchObject({
+      reason: "update-running",
+    });
+  } finally {
+    if (lock?.acquired) {
+      await lock.release();
+    }
+  }
+  expect(await readTrial()).toEqual(trial);
+  expect(getUpdateRun(trial.runId)).toMatchObject({ status: "running" });
 });
 
 it.each([
