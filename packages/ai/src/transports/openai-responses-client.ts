@@ -312,6 +312,7 @@ function createResponsesTransportExecutor(config: {
           headers: httpHeaders,
           request: params,
           resumingTool: context.messages.at(-1)?.role === "toolResult",
+          missingDeadline: responsesOptions?.missingCompactedDeadline,
           messages: context.messages,
         });
         if (
@@ -386,7 +387,9 @@ function createResponsesTransportExecutor(config: {
           requestSignal = firstEvent.signal;
           const { stream: responseStream } = await createResponsesStreamWithRecovery({
             client,
-            request: persistent ? persistent.wireRequest(initialRequest) : initialRequest,
+            request: persistent
+              ? persistent.wireRequest(initialRequest, responsesOptions?.missingCompactedDeadline)
+              : initialRequest,
             requestOptions,
             model,
             encodeBody,
