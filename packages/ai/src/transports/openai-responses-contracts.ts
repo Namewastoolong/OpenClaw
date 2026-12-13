@@ -35,6 +35,7 @@ export function isSafeResponsesReplayItemId(id: unknown): id is string {
 
 /** Marks the input item that carries the system prompt when `instructions` is not used. */
 export const RESPONSES_SYSTEM_PROMPT = Symbol("responsesSystemPrompt");
+export const RESPONSES_COMPLETED_REPLY = Symbol("responsesCompletedReply");
 export const OPENAI_RESPONSES_APIS: ReadonlySet<Api> = new Set([
   "openai-responses",
   "azure-openai-responses",
