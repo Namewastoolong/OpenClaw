@@ -32,7 +32,7 @@ import { UsageMemoryLimitError } from "./session-cost-usage-expressions.js";
 import {
   isInheritedHistoryHeader,
   readForkRecountCompleteInDatabase,
-} from "./session-cost-usage-fork-recount.js";
+} from "./session-cost-usage-fork-recount.worker.js";
 import {
   readUsageLatencyInDatabase,
   type UsageLatencyResult,
@@ -460,20 +460,30 @@ export async function executeUsageCostWorker(
       }
     }
   }
-  // Until one completes, a refresh of every source recounts each live fork from its transcript:
-  // older builds charged a fork again for history its source counts. Deleted and archived
-  // transcripts are not live sources, so their retained usage keeps its totals.
-  const forkRecount = operation.sessionFiles ? undefined : await listForksToRecount();
-  async function listForksToRecount(): Promise<Set<string> | undefined> {
-    // One keyed read; a busy cache defers the recount to a later refresh.
+  // Until one completes, a refresh of every source lists each live fork to recount from its
+  // transcript: older builds charged a fork again for history its source counts. Forks beyond
+  // this batch stay outstanding and travel with the batches that continue it. Deleted and
+  // archived transcripts are not live sources, so their retained usage keeps its totals.
+  const forkRecount =
+    operation.sessionFiles && !operation.forkRecount
+      ? undefined
+      : await listForksToRecount(operation.forkRecount, !operation.sessionFiles);
+  async function listForksToRecount(
+    outstanding: readonly string[] | undefined,
+    listSources: boolean,
+  ): Promise<Set<string> | undefined> {
+    // One keyed read. A busy cache defers listing to a later refresh but keeps outstanding forks.
     const complete = await readCacheOrEmpty<boolean | undefined>(
       readForkRecountCompleteInDatabase,
       () => undefined,
     );
-    if (complete !== false) {
+    if (complete === true || (complete === undefined && !outstanding)) {
       return undefined;
     }
-    const forks = new Set<string>();
+    const forks = new Set<string>(outstanding);
+    if (!listSources || complete === undefined) {
+      return forks;
+    }
     for (const [key, source] of sourcesByPath) {
       const marker = source.kind === "sqlite" ? parseSqliteSessionFileMarker(key) : undefined;
       if (!marker) {
@@ -510,10 +520,7 @@ export async function executeUsageCostWorker(
         Number(forkRecount?.has(right) ?? false) - Number(forkRecount?.has(left) ?? false) ||
         Number(lagging.has(right)) - Number(lagging.has(left)),
     );
-  // Fork recounts finish in this refresh, so a batch limit never defers one.
-  const deferredSources = maxFiles
-    ? selectedSources.splice(Math.max(maxFiles, forkRecount?.size ?? 0))
-    : [];
+  const deferredSources = maxFiles ? selectedSources.splice(maxFiles) : [];
   const files = operation.sessionFiles
     ? requestedFiles
     : await readUsageCostTranscriptSourceStats(
@@ -663,11 +670,7 @@ export async function executeUsageCostWorker(
     if ((!outdated || old) && !backfill && !recount) {
       continue;
     }
-    if (
-      !recount &&
-      completedFiles > 0 &&
-      ((maxFiles !== undefined && completedFiles >= maxFiles) || performance.now() >= batchDeadline)
-    ) {
+    if (completedFiles > 0 && (completedFiles === maxFiles || performance.now() >= batchDeadline)) {
       remaining.push(file);
       continue;
     }
@@ -859,18 +862,18 @@ export async function executeUsageCostWorker(
   }
   // Refresh completion (including a yielded batch) promises committed totals.
   await flush();
-  // The recount completes once every fork still listed committed its recount; a failure or
-  // cancellation before this leaves it to the next refresh, which recounts every fork again.
-  if (forkRecount && [...forkRecount].every((key) => recounted.has(key) || !filesByPath.has(key))) {
-    if (
-      !(await host("write-quarters", {
-        quarters: [],
-        usage: [],
-        forkRecountCompletedAt: Date.now(),
-      }))
-    ) {
-      throw new Error("Usage fork recount completion was not committed");
-    }
+  // The recount completes once every outstanding fork committed its recount. A full refresh
+  // also drops forks that are no longer live sources. A failure or cancellation before this
+  // leaves the row absent, and the next full refresh lists every fork again.
+  const forkRecountPending =
+    forkRecount &&
+    [...forkRecount].filter(
+      (key) =>
+        !recounted.has(key) && (operation.sessionFiles !== undefined || sourcesByPath.has(key)),
+    );
+  if (forkRecountPending?.length === 0) {
+    // An uncommitted row stays absent, and the next full refresh lists every fork again.
+    await host("write-quarters", { quarters: [], usage: [], forkRecountCompletedAt: Date.now() });
   }
   const remainingPaths = new Set(remaining.map((file) => file.filePath));
   const unscanned = new Set([...remainingPaths, ...deferredSources.map(([filePath]) => filePath)]);
@@ -899,13 +902,15 @@ export async function executeUsageCostWorker(
         })),
       }
     : {};
+  const pendingForks = forkRecountPending?.length ? { forkRecount: forkRecountPending } : {};
   if (remaining.length === 0 && deferredSources.length === 0) {
-    return { kind: "refresh", changed, ...unreadableFiles };
+    return { kind: "refresh", changed, ...unreadableFiles, ...pendingForks };
   }
   return {
     kind: "refresh",
     changed,
     ...unreadableFiles,
+    ...pendingForks,
     // Keep every requested alias pending even when scanning deduplicated physical keys.
     remainingFiles: [
       ...(operation.sessionFiles

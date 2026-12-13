@@ -99,6 +99,8 @@ export type UsageCostWorkerOperation =
       sessionFiles?: string[];
       startMs?: number;
       rebuildRows?: SessionCostUsageRollupRow[];
+      /** Forks a refresh of every source listed and has not yet recounted (`forkRecount`). */
+      forkRecount?: string[];
     };
 
 export type UsageCostWorkerInput = {
@@ -152,6 +154,8 @@ export type UsageCostWorkerResult =
       kind: "refresh";
       changed: boolean;
       remainingFiles?: UsageCostPendingFile[];
+      /** Listed forks still to recount (`session-cost-usage-fork-recount`); pass to the next batch. */
+      forkRecount?: string[];
       /** Archives that cannot be decoded; their last rollup is kept and the batch completes. */
       unreadableFiles?: Array<{ sessionFile: string; message: string }>;
     };
