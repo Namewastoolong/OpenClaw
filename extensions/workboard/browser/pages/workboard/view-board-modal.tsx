@@ -107,6 +107,7 @@ export function BoardModal(props: {
   draft: BoardDraft;
   automation?: BoardAutomationState;
   pageError?: string | null;
+  directoryError?: string | null;
   onSaveError: (message?: string) => void;
   client: GatewayBrowserClient | null;
   /** Session choices for a Sessions board's picked-session filter. */
@@ -574,6 +575,7 @@ export function BoardModal(props: {
                 disabled={saving() || !props.canWrite}
                 client={props.client}
                 sessions={props.sessions}
+                directoryError={props.directoryError}
                 onChange={props.onChange}
               />
             ) : undefined}

@@ -136,6 +136,7 @@ export function SessionsScopeEditor(props: {
   disabled: boolean;
   client: GatewayBrowserClient | null;
   sessions: readonly SessionsScopeChoice[];
+  directoryError?: string | null;
   onChange: () => void;
 }) {
   const scope = () => {
@@ -413,6 +414,13 @@ export function SessionsScopeEditor(props: {
                 }}
               />
             </div>
+          </Show>
+          <Show when={props.directoryError}>
+            {(message) => (
+              <p class="workboard-sessions-scope__note" role="alert">
+                {message()}
+              </p>
+            )}
           </Show>
         </fieldset>
         <p class="workboard-sessions-editor__help">{t("workboard.sessionsBoard.scope.help")}</p>
