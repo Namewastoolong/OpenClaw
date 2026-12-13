@@ -6,20 +6,24 @@ import {
   type ControlUiSessionPullRequest,
   SESSION_PULL_REQUESTS_SUBSCRIBE_METHOD,
 } from "../../../src/gateway/control-ui-contract.js";
+import type { ChatSplitLayout } from "../pages/chat/split-layout-types.ts";
 import {
-  controlUiSessionPath,
+  controlUiBundledSettingsStorageKey,
   controlUiSessionUrl,
   installMockGateway,
   type MockGatewayControls,
 } from "../test-helpers/control-ui-e2e.ts";
 import { createControlUiSessionRow } from "../test-helpers/control-ui-session-fixtures.ts";
+import { openChatDetails } from "./chat-details.test-support.ts";
 import { captureUiProofEnabled, chatMessage } from "./chat-flow.test-support.ts";
 import { waitForWatchedSessionKey } from "./chat-github-publication.test-support.ts";
 import {
   createControlUiE2eContextOptions,
   createControlUiE2eSuite,
 } from "./control-ui-e2e-suite.test-support.ts";
+import { waitForCommittedChatRoute } from "./new-session-page.test-support.ts";
 import { openProgressHomeDock } from "./session-progress-home.test-support.ts";
+import { openHomeFullPage } from "./sidebar-navigation.test-support.ts";
 
 const suite = createControlUiE2eSuite({ name: "Home dock activity pills" });
 const homeKey = "agent:main:main";
@@ -155,7 +159,7 @@ suite.define(() => {
             deletions: 12,
             checks: { state: "passing", passed: 6, failed: 0, skipped: 0, running: 0 },
           }),
-          pullRequest(4790, { state: "merged" }),
+          pullRequest(4790, { state: "draft" }),
         ]);
 
         const subagents = pills.locator('.activity-pill[data-family="subagents"]');
@@ -222,6 +226,7 @@ suite.define(() => {
         await prs.first().click();
         expect((await popup).url()).toBe("https://github.com/openclaw/openclaw/pull/4821");
 
+        // Finished work stays in Details but leaves the dock strip.
         for (const key of ["agent:main:subagent:docs", "agent:main:subagent:tests"]) {
           await gateway.setSessionRow({
             ...(await gateway.getSessionRow(key)),
@@ -230,25 +235,122 @@ suite.define(() => {
           });
         }
         await gateway.emitGatewayEvent("sessions.changed", { reason: "update" });
-        await gateway.setMethodResponse("progressCard.get", { card: null });
+        await gateway.setMethodResponse("progressCard.get", {
+          card: {
+            ...progressCard.card,
+            revision: 5,
+            steps: progressCard.card.steps.map((step) => ({ ...step, status: "completed" })),
+          },
+        });
         await gateway.emitGatewayEvent("progressCard.changed", {
           sessionKey: homeKey,
           revision: 5,
         });
-        await emitPullRequests(gateway, watchedKey, []);
+        await emitPullRequests(gateway, watchedKey, [
+          pullRequest(4821, { state: "merged" }),
+          pullRequest(4790, { state: "closed" }),
+        ]);
         await expect.poll(() => dock.locator(".activity-pill").count()).toBe(0);
-        expect(await pills.count()).toBe(0);
+        await expect.poll(() => pills.count()).toBe(0);
         await capture(page, dock, "after-idle");
 
-        await gateway.setMethodResponse("progressCard.get", progressCard);
-        await gateway.emitGatewayEvent("progressCard.changed", {
-          sessionKey: homeKey,
-          revision: 6,
-        });
-        await progress.click();
-        await expect.poll(() => new URL(page.url()).pathname).toBe(controlUiSessionPath(homeKey));
+        await openHomeFullPage(page);
+        const details = await openChatDetails(page);
+        await details.locator("openclaw-chat-details-progress").waitFor();
+        await emitPullRequests(gateway, await waitForWatchedSessionKey(gateway, homeKey), [
+          pullRequest(4821, { state: "merged" }),
+          pullRequest(4790, { state: "closed" }),
+        ]);
+        await details.getByText(/4821/).first().waitFor();
+        await capture(page, details, "after-idle-details");
         expect(errors).toEqual([]);
       },
     );
+  });
+  it("opens Home from a dock pill exactly as the dock header does, keeping the draft", async () => {
+    const layout: ChatSplitLayout = {
+      activePaneId: "unbound",
+      columnWeights: [0.4, 0.6],
+      columns: [
+        { id: "left", paneWeights: [1], panes: [{ id: "unbound", sessionKey: "global" }] },
+        { id: "right", paneWeights: [1], panes: [{ id: "notes", sessionKey: pageKey }] },
+      ],
+    };
+    const draft = "Keep this draft for Home";
+    const openHomeFrom = (trigger: "pill" | "header") =>
+      suite.withPage(
+        { ...createControlUiE2eContextOptions(), viewport: { width: 1600, height: 1000 } },
+        async ({ page }) => {
+          const errors: string[] = [];
+          page.on("pageerror", (error) => errors.push(error.message));
+          await page.addInitScript(
+            ({ key, saved }) =>
+              localStorage.setItem(key, JSON.stringify({ chatSplitLayout: saved })),
+            { key: controlUiBundledSettingsStorageKey(suite.server.baseUrl), saved: layout },
+          );
+          const gateway = await installMockGateway(page, {
+            awaitInitialRoster: false,
+            sessionKey: pageKey,
+            sessions: [
+              createControlUiSessionRow(homeKey, "Main session", now),
+              createControlUiSessionRow(pageKey, "Release notes", now - 1000),
+            ],
+            historyMessages: [chatMessage("assistant", "Working through the release task.")],
+            featureMethods: ["chat.history", "chat.metadata", "chat.startup", "progressCard.get"],
+            methodResponses: { "progressCard.get": progressCard },
+          });
+          await page.goto(controlUiSessionUrl(suite.server.baseUrl, pageKey));
+          await waitForCommittedChatRoute(page);
+          const cells = page.locator(".chat-split-view__cell");
+          await expect.poll(() => cells.count()).toBe(2);
+          await cells.first().getByText("Choose a session", { exact: false }).waitFor();
+          await openProgressHomeDock(page);
+          const dock = page.locator(".assistant-panel");
+          await dock.locator(".agent-chat__composer-combobox textarea").fill(draft);
+          const progress = dock.locator('.activity-pill[data-family="progress"]');
+          await progress.getByText("1/3", { exact: true }).waitFor();
+          if (trigger === "pill") {
+            await progress.click();
+          } else {
+            await dock.getByRole("link", { name: /^Open .+ chat$/ }).click();
+          }
+          await waitForCommittedChatRoute(page);
+          const homeDraft = () =>
+            cells.evaluateAll(
+              (elements, key) =>
+                elements
+                  .map((cell) => cell.querySelector("openclaw-chat-pane"))
+                  .find(
+                    (pane) =>
+                      (pane as (HTMLElement & { sessionKey: string }) | null)?.sessionKey === key,
+                  )
+                  ?.querySelector("textarea")?.value,
+              homeKey,
+            );
+          await expect.poll(homeDraft).toBe(draft);
+          const result = {
+            path: new URL(page.url()).pathname,
+            panes: await cells.evaluateAll((elements) =>
+              elements.map(
+                (cell) =>
+                  (
+                    cell.querySelector("openclaw-chat-pane") as
+                      | (HTMLElement & { sessionKey: string })
+                      | null
+                  )?.sessionKey ?? "unbound",
+              ),
+            ),
+            dockHidden: await dock.evaluate((el) => (el as HTMLElement).hidden),
+          };
+          await capture(page, page.locator(".shell"), `home-from-${trigger}`);
+          expect(await gateway.getRequests("chat.send")).toEqual([]);
+          expect(errors).toEqual([]);
+          return result;
+        },
+      );
+    const header = await openHomeFrom("header");
+    const pill = await openHomeFrom("pill");
+    expect(header.panes).toContain(homeKey);
+    expect(pill).toEqual(header);
   });
 });
