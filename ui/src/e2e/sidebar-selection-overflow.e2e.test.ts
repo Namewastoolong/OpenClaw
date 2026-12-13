@@ -36,8 +36,6 @@ suite.define(() => {
       await installMockGateway(page, { sessions, sessionKey });
 
       await page.goto(controlUiSessionUrl(suite.server.baseUrl, sessionKey));
-      // The active row can render before roster admission; overflow needs the full roster.
-      await waitForSessionRosterHydration(page);
       // Force classic scrollbars without overriding the authored WebKit styles.
       await page.addStyleTag({
         content: ".sidebar-shell__body { scrollbar-width: auto; scrollbar-color: auto; }",
@@ -49,6 +47,7 @@ suite.define(() => {
         // Navigation skips the closed drawer; geometry needs its full roster after opening.
         await waitForControlUiInitialRoster(page);
       }
+      await waitForSessionRosterHydration(page);
       if (overflow) {
         const body = page.locator(".sidebar-shell__body");
         const toolbar = page.locator(".sidebar-session-toolbar");

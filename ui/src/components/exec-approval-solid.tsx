@@ -1,5 +1,13 @@
 // Control UI modal presents approvals after an explicit operator action.
-import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
+import {
+  For,
+  Show,
+  createDeferred,
+  createMemo,
+  createSignal,
+  isPending,
+  onSettled,
+} from "solid-js";
 import type { GatewaySessionRow } from "../api/types.ts";
 import {
   canDecideApproval,
@@ -37,6 +45,7 @@ export type ExecApprovalProps = {
   errors: ReadonlyMap<string, string>;
   nodeNames?: ReadonlyMap<string, string>;
   sessions?: readonly GatewaySessionRow[];
+  describeSourceSession?: (key: string) => Promise<GatewaySessionRow | null | undefined>;
   currentSessionKey?: string;
   onDecision: (approvalId: string, decision: ExecApprovalDecision) => void | Promise<void>;
 };
@@ -168,6 +177,23 @@ export const ExecApproval = defineSolidBridge<{ props?: ExecApprovalProps }, Met
         ? bridgeProps.props?.sessions?.find((row) => areUiSessionKeysEquivalent(row.key, key))
         : undefined;
     });
+    const describedSource = createDeferred(
+      () => {
+        const props = bridgeProps.props;
+        const key = active()?.sourceSessionKey ?? active()?.request.sessionKey;
+        if (
+          !focusOrigin() ||
+          !props?.connected ||
+          !key ||
+          sourceSession() ||
+          (props.currentSessionKey && areUiSessionKeysEquivalent(key, props.currentSessionKey))
+        ) {
+          return null;
+        }
+        return props.describeSourceSession?.(key).catch(() => null) ?? null;
+      },
+      { loadingValue: null },
+    );
     let decide: ExecApprovalProps["onDecision"] | undefined;
     let deciding = () => false;
     controls.set(host, {
@@ -250,7 +276,9 @@ export const ExecApproval = defineSolidBridge<{ props?: ExecApprovalProps }, Met
               <ExecApprovalCard
                 props={{
                   approval: active()!,
-                  sourceSession: sourceSession(),
+                  sourceSession:
+                    sourceSession() ??
+                    (isPending(describedSource) ? undefined : (describedSource() ?? undefined)),
                   currentSessionKey: bridgeProps.props!.currentSessionKey,
                   nodeDisplayName: bridgeProps.props!.nodeNames?.get(
                     active()!.request.nodeId ?? "",
