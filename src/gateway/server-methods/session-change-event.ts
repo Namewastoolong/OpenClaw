@@ -421,6 +421,7 @@ export function emitSessionsChanged(
     accessChanged?: boolean;
     /** The producer changed liveness only; durable owners publish their own row facts. */
     rowScope?: "runtime";
+    rowAlreadyPublished?: boolean;
     preparedPublication?: boolean;
     sessionRows?: SessionRowReadView;
     catalogOnly?: boolean;
@@ -429,7 +430,7 @@ export function emitSessionsChanged(
   // Catalog absorption changes no session facts. Rename/delete callers retain
   // normal invalidation because their sweeps can have committed member changes.
   const catalogOnly = options.catalogOnly && payload.reason === "groups" && !payload.sessionKey;
-  if (!options.preparedPublication && !catalogOnly) {
+  if (!options.preparedPublication && !options.rowAlreadyPublished && !catalogOnly) {
     sessionChanges.emit(
       payload.sessionKey
         ? {
