@@ -513,8 +513,12 @@ export function createSessionCapability(
           },
           canonicalListScopeKey === presentationScope.key,
         )
+        .then(() => {
+          if (connection.isCurrent(scope)) {
+            void roster.refreshManagedLists();
+          }
+        })
         .catch(() => undefined);
-      void roster.refreshManagedLists();
     }
   });
 
