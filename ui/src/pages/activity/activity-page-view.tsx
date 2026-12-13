@@ -99,6 +99,8 @@ export function ActivityPageView(pageProps: { page: ActivityPageState }) {
                 loading={pending()}
                 retrying={state().sessionActivity.retrying}
                 error={state().sessionActivity.error}
+                denied={state().sessionActivity.denied}
+                runningLimit={state().sessionActivity.runningLimit}
                 onRetry={() => pageProps.page.syncSessionActivity("retry")}
                 onSummaryRetry={
                   canCallGatewayMethod(

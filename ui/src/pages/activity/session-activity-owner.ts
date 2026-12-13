@@ -39,11 +39,16 @@ function summaryRevision(row: GatewaySessionRow): string {
   ]);
 }
 
+function isAccessDenied(error: unknown): boolean {
+  return error instanceof GatewayRequestError && error.gatewayCode === "FORBIDDEN";
+}
+
 /** The Activity query owns its page; selecting a person must not replace the sidebar roster. */
 export function createSessionActivity(notify: () => void) {
   let currentResult: SessionsListResult | undefined;
   let currentError: string | undefined;
   let forbidden = false;
+  let runningLimit: { total: number } | undefined;
   let requestState: "idle" | "deferred" | "loading" | "retrying" = "idle";
   let currentClient: GatewayBrowserClient | null = null;
   let connected = false;
@@ -116,6 +121,7 @@ export function createSessionActivity(notify: () => void) {
     currentClient = null;
     currentQueryKey = undefined;
     currentResult = undefined;
+    runningLimit = undefined;
     currentFilters = null;
     historyRows.reset();
     normalizedLocation = "";
@@ -443,12 +449,21 @@ export function createSessionActivity(notify: () => void) {
       requestSessionListParams(client, request, current, { signal: pending.controller.signal }),
       requestSessionListParams(client, { ...activeRequest, activeOnly: true }, current, {
         signal: pending.controller.signal,
+      }).catch((error: unknown) => {
+        if (isAccessDenied(error)) {
+          throw error;
+        }
+        return undefined;
       }),
     ])
       .then(([result, active]) => {
-        if (result && active && current()) {
+        if (result && current()) {
+          runningLimit =
+            active?.hasMore === true
+              ? { total: active.totalCount ?? active.sessions.length }
+              : undefined;
           currentResult = reconcileSessionActivityRead(
-            withActiveSessions(result, active),
+            active ? withActiveSessions(result, active) : result,
             currentResult,
             historyRows,
             readRevision,
@@ -458,7 +473,7 @@ export function createSessionActivity(notify: () => void) {
       })
       .catch((error: unknown) => {
         if (pendingRequest === pending && !pending.controller.signal.aborted) {
-          if (error instanceof GatewayRequestError && error.gatewayCode === "FORBIDDEN") {
+          if (isAccessDenied(error)) {
             forbidden = true;
             eventRefresh.absorb();
             currentResult = undefined;
@@ -503,6 +518,12 @@ export function createSessionActivity(notify: () => void) {
     },
     get loading() {
       return loading();
+    },
+    get denied() {
+      return forbidden;
+    },
+    get runningLimit() {
+      return runningLimit;
     },
     get retrying() {
       return requestState === "retrying";
