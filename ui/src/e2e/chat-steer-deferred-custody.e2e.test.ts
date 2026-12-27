@@ -323,18 +323,17 @@ suite.define(() => {
         mode === "interrupt" ? "interrupt" : undefined,
       );
       await expectCount(page.locator(place, { hasText: text }), 1);
-      if (named) {
-        const { idempotencyKey } = sent.params as { idempotencyKey: string };
-        await gateway.resolveDeferred("chat.send", { runId: idempotencyKey, status: "started" });
-        const reply = "Your weekend plan is ready.";
-        await gateway.emitGatewayEvent("chat", {
-          sessionKey,
-          runId: finishing ? "active-run" : idempotencyKey,
-          state: "final",
-          message: { role: "assistant", content: reply },
-        });
-        await page.locator(".chat-bubble").getByText(reply, { exact: true }).waitFor();
-      }
+      const { idempotencyKey } = sent.params as { idempotencyKey: string };
+      await gateway.resolveDeferred("chat.send", { runId: idempotencyKey, status: "started" });
+      const reply = "Your weekend plan is ready.";
+      await gateway.emitGatewayEvent("chat", {
+        sessionKey,
+        runId: mode === "interrupt" ? idempotencyKey : "active-run",
+        state: named ? "final" : "delta",
+        message: { role: "assistant", content: reply },
+      });
+      await page.locator(".chat-bubble").getByText(reply, { exact: true }).waitFor();
+      await expectCount(page.locator(place, { hasText: text }), 1);
       expect(await places.evaluate((seen) => [...seen])).toEqual([place]);
     }),
   );

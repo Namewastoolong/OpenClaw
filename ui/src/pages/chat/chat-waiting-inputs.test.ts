@@ -384,12 +384,9 @@ describe("projectChatInputs", () => {
     expect(held.waiting.map((row) => row.pendingRunId)).toEqual(["next"]);
 
     const replayed = queued("next", { ...sending, sendState: "waiting-reconnect" });
-    const upgraded = { ...replayed, displayTargetRunId: undefined };
-    for (const item of [replayed, upgraded]) {
-      expect(projectChatInputs({ messages: [], queue: [item], runId: "later" }).waiting).toEqual(
-        [],
-      );
-    }
+    expect(projectChatInputs({ messages: [], queue: [replayed], runId: "later" }).waiting).toEqual(
+      [],
+    );
   });
 
   it("offers Steer only for inputs the Gateway reports as queued", () => {

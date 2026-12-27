@@ -161,6 +161,44 @@ suite.define(() => {
       await expectRequestCountStable(gateway, "chat.send", 0);
     }));
 
+  it("keeps an unconfirmed send saved by an older version in the conversation during a later run", () =>
+    suite.withPage({ ...outboxPageOptions, locale: "en-US" }, async ({ page }) => {
+      const sessionKey = "agent:main:main";
+      const gateway = await installMockGateway(page, {
+        heldMethods: ["chat.send"],
+        sessions: [{ key: sessionKey, sessionId: "upgrade-session", kind: "direct" }],
+      });
+      await page.goto(controlUiSessionUrl(suite.server.baseUrl, sessionKey));
+      await waitForControlUiGatewayReady(page);
+      await composerFor(page).fill(upgradeText);
+      await button(paneFor(page), "Send message").click();
+      const sent = requireRecord((await gateway.waitForRequest("chat.send")).params);
+      await page.addInitScript(() => {
+        for (const key of Object.keys(sessionStorage)) {
+          if (key.startsWith("openclaw.control.chatComposer.v4:")) {
+            const saved = sessionStorage.getItem(key)!;
+            const older = saved.replaceAll('"displayTargetRunId":null,', "");
+            sessionStorage.setItem(key, older);
+            sessionStorage.setItem("qa.older-row", String(older !== saved));
+          }
+        }
+      });
+      await page.reload();
+      const resent = requireRecord((await gateway.waitForRequest("chat.send")).params);
+      expect(resent.idempotencyKey).toBe(sent.idempotencyKey);
+      expect(await page.evaluate(() => sessionStorage.getItem("qa.older-row"))).toBe("true");
+      const reply = "Working on a later request.";
+      await gateway.emitGatewayEvent("chat", {
+        sessionKey,
+        runId: "later-run",
+        state: "delta",
+        message: { role: "assistant", content: reply },
+      });
+      await page.locator(".chat-bubble").getByText(reply, { exact: true }).waitFor();
+      await page.locator(".chat-group.user").getByText(upgradeText, { exact: true }).waitFor();
+      expect(await page.locator(".chat-queue__item").count()).toBe(0);
+    }));
+
   it("preserves qualified and global v3 Blobs through migration, reload, explicit retries and independent retirement", () =>
     suite.withPage({ ...outboxPageOptions, locale: "en-US" }, async ({ page }) => {
       const pane = paneFor(page);

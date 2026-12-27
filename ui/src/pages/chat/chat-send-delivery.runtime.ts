@@ -414,8 +414,10 @@ export async function sendPreparedChatQueueItem(
             : expectedLeafEntryId === undefined && sendingItem.sessionId
               ? null
               : expectedLeafEntryId;
-        const steering = prepared.queueMode === "steer" && isVisible() && hasDirectSessionRun(host);
-        const steersSessionRun = steering && !host.chatRunId;
+        const hasSessionRun = isVisible() && hasDirectSessionRun(host);
+        const steering = prepared.queueMode === "steer" && hasSessionRun;
+        const steersSessionRun =
+          !host.chatRunId && (steering || Boolean(waitingForInjection && hasSessionRun));
         if (steering && isVisible()) {
           const projectedMessage = buildSubmittedUserMessage();
           if (projectedMessage) {
