@@ -436,17 +436,9 @@ function ChatQueueItem(rowProps: {
   const editable = () =>
     Boolean(edit()?.onEdit) && isMovableChatQueueItem(item()) && !item().localCommandName;
   const canEdit = () => editable() && !edit()?.editingId;
-  const fileNames = () =>
-    item().attachments?.map(({ fileName, mimeType }) =>
-      mimeType.startsWith("image/") ? undefined : fileName,
-    ) ?? [];
-  const text = () =>
-    item().text.trim() || describeChatQueueAttachmentLabels(fileNames(), images()?.length);
-  const attachmentNames = () =>
-    describeChatQueueAttachmentLabels(
-      item().attachments?.map(({ fileName }) => fileName) ?? [],
-      images()?.length,
-    );
+  const fileNames = () => item().attachments?.map(({ fileName }) => fileName) ?? [];
+  const attachmentNames = () => describeChatQueueAttachmentLabels(fileNames(), images()?.length);
+  const text = () => item().text.trim() || attachmentNames();
   const attachmentSummary = () => {
     const summary = item().attachments?.length
       ? describeChatQueueAttachmentLabels(fileNames())
@@ -679,7 +671,9 @@ function ChatQueueItem(rowProps: {
           <QueueMessageText raw={item().text} text={text()} mentions={item().mentions} />
           <span class="chat-queue__states">
             {attachmentSummary() ? (
-              <span class="chat-queue__state">{attachmentSummary()}</span>
+              <span class="chat-queue__state chat-queue__attachments" title={attachmentSummary()}>
+                {attachmentSummary()}
+              </span>
             ) : null}
             {paused() ? (
               <span class="chat-queue__state">{t("chat.queue.states.paused")}</span>

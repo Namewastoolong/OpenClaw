@@ -299,6 +299,12 @@
   white-space: nowrap;
 }
 
+.chat-queue__attachments {
+  max-width: 20ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .chat-queue__item--failed .chat-queue__badge {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger);
@@ -485,6 +491,10 @@
 
   .chat-queue__retry span {
     display: none;
+  }
+
+  .chat-queue__attachments {
+    max-width: 12ch;
   }
 
   .chat-queue__text {

@@ -221,8 +221,8 @@ describe("chat composer steering queue", () => {
     });
     const rows = all(container, "item");
     expect(rows.map((row) => [text(row, "text"), text(row, "state")])).toEqual([
-      ["Review this", "plan.pdf"],
-      ["Look", undefined],
+      ["Review this", "hotel.png, plan.pdf"],
+      ["Look", "hotel.png"],
       ["plan.pdf", undefined],
     ]);
     expect(find(rows[0], "images")).not.toBeNull();
