@@ -44,11 +44,26 @@ it("keeps completion receipts and hidden inputs out of the composer queue withou
       ],
     },
   });
-  const inputs = [text, receipt, legacyReceipt, hidden, attachment];
+  const captioned = input("captioned", {
+    role: "user",
+    content: [{ type: "text", text: "Review this" }],
+    __openclaw: {
+      media: [
+        { url: "media://inbound/a", contentType: "image/png", fileName: "hotel.png" },
+        { url: "media://inbound/b", contentType: "application/pdf", fileName: "plan.pdf" },
+      ],
+    },
+  });
+  const inputs = [text, receipt, legacyReceipt, hidden, attachment, captioned];
 
   const expected = [
     { id: "pending-input:text", text: "Check the example" },
     { id: "pending-input:attachment", text: "example.png" },
+    {
+      id: "pending-input:captioned",
+      text: "Review this",
+      attachmentSummary: "hotel.png, plan.pdf",
+    },
   ];
   expect(buildPendingInputQueueItems(inputs)).toMatchObject(expected);
   expect(

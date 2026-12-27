@@ -51,10 +51,9 @@ function describePendingInputMessage(
 
 function describePendingInputMedia(message: unknown, preparation: PendingInputPreparation) {
   const media = readPersistedMediaFacts(asNullableRecord(message) ?? {}) ?? [];
-  const files = media.filter(({ kind }) => kind !== "image");
   return preparation.describeChatQueueAttachmentLabels(
-    files.map(({ fileName }) => fileName),
-    media.length - files.length,
+    media.map(({ fileName }) => fileName),
+    media.filter(({ kind }) => kind === "image").length,
   );
 }
 
