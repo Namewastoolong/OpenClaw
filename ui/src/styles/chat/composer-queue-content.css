@@ -301,6 +301,11 @@
 
 .chat-queue__attachments {
   max-width: 20ch;
+  margin-block: -6px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
 }

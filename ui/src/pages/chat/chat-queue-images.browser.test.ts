@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { tooltipSurface } from "../../components/tooltip.test-support.ts";
 import { t } from "../../i18n/index.ts";
 import type { ChatAttachment, ChatQueueItem } from "../../lib/chat/chat-types.ts";
 import { mountSolid } from "../../test-helpers/solid-render.tsx";
@@ -202,4 +203,20 @@ it("uses retained payloads, ignores non-images, and preserves image-only copy", 
   );
   expect(rows[3]!.querySelector(".chat-queue__images")).toBeNull();
   expect(rows[4]!.querySelector(".chat-queue__text")!.textContent).toBe("notes.pdf");
+});
+
+it("shows every attachment name when shortened names are pressed on a phone", async () => {
+  await page.viewport(390, 800);
+  const files = ["hotel.png", "plan.pdf"].map((fileName): ChatAttachment => ({
+    id: fileName,
+    mimeType: "application/pdf",
+    fileName,
+  }));
+  draw([{ id: "files", text: "Review this", createdAt: 1, attachments: files }]);
+  const names = container.querySelector<HTMLElement>(".chat-queue__attachments")!;
+  const tooltip = names.closest("openclaw-tooltip")!;
+  expect(names.scrollWidth).toBeGreaterThan(names.clientWidth);
+  await page.elementLocator(names).click();
+  await expect.poll(() => tooltipSurface(tooltip)?.dataset.phase).toBe("open");
+  expect(tooltipSurface(tooltip)!.textContent).toContain("hotel.png, plan.pdf");
 });
