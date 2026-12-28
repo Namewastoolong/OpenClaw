@@ -93,7 +93,7 @@ export function preparePendingInputQueueItems(
       sendNow: input === sendable ? true : undefined,
       attachmentSummary: extractText(input.message)?.trim()
         ? describePendingInputMedia(input.message, preparation) || undefined
-        : undefined,
+        : text,
       waitingFor: input.waitingFor,
       sendError: input.stuck ? preparation.t("chat.pendingInputs.stuck") : undefined,
       removing: cancelling?.has(input.id),
@@ -122,6 +122,7 @@ export function prepareSentQueueItem(
     sendState: "sending",
     steering: readPendingSendStatus(message)?.awaitingInjection,
     sender: normalizedMessage.sender ?? undefined,
+    attachmentSummary: extractText(message)?.trim() ? undefined : text,
     attachments: normalizedMessage.content.flatMap<ChatAttachment>((part) =>
       part.type === "image"
         ? part.sources.map(({ url, fileName }, index) => ({

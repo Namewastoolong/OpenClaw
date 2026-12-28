@@ -439,6 +439,7 @@ function ChatQueueItem(rowProps: {
   const fileNames = () => item().attachments?.map(({ fileName }) => fileName) ?? [];
   const attachmentNames = () => describeChatQueueAttachmentLabels(fileNames(), images()?.length);
   const text = () => item().text.trim() || attachmentNames();
+  const showsNamesOnly = () => !item().text.trim() || item().text === item().attachmentSummary;
   const attachmentSummary = () => {
     const summary = item().attachments?.length
       ? describeChatQueueAttachmentLabels(fileNames())
@@ -668,14 +669,14 @@ function ChatQueueItem(rowProps: {
         />
       ) : (
         <span class="chat-queue__copy">
-          {item().text.trim() ? (
-            <QueueMessageText raw={item().text} text={text()} mentions={item().mentions} />
-          ) : (
+          {showsNamesOnly() ? (
             <openclaw-tooltip open-on-click prop:content={text()} prop:describe={false}>
               <button class="chat-queue__names" type="button">
                 <QueueMessageText raw="" text={text()} />
               </button>
             </openclaw-tooltip>
+          ) : (
+            <QueueMessageText raw={item().text} text={text()} mentions={item().mentions} />
           )}
           <span class="chat-queue__states">
             {attachmentSummary() ? (

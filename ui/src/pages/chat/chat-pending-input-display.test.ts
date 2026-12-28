@@ -58,7 +58,11 @@ it("keeps completion receipts and hidden inputs out of the composer queue withou
 
   const expected = [
     { id: "pending-input:text", text: "Check the example" },
-    { id: "pending-input:attachment", text: "example.png" },
+    {
+      id: "pending-input:attachment",
+      text: "example.png",
+      attachmentSummary: "example.png",
+    },
     {
       id: "pending-input:captioned",
       text: "Review this",

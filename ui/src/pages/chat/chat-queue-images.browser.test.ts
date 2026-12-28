@@ -2,7 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { tooltipSurface } from "../../components/tooltip.test-support.ts";
 import { t } from "../../i18n/index.ts";
-import type { ChatAttachment, ChatQueueItem } from "../../lib/chat/chat-types.ts";
+import type {
+  ChatAttachment,
+  ChatQueueDisplayItem,
+  ChatQueueItem,
+} from "../../lib/chat/chat-types.ts";
 import { mountSolid } from "../../test-helpers/solid-render.tsx";
 import { waitForSolid } from "../../test-helpers/solid-settle.ts";
 import {
@@ -208,6 +212,11 @@ it("uses retained payloads, ignores non-images, and preserves image-only copy", 
 it.each([
   ["Review this", ["hotel.png", "plan.pdf"], ".chat-queue__attachments"],
   ["", ["Hotel booking confirmation.pdf", "Weekend plan with addresses.pdf"], ".chat-queue__text"],
+  [
+    "Hotel booking confirmation.pdf, Weekend plan with addresses.pdf",
+    ["Hotel booking confirmation.pdf", "Weekend plan with addresses.pdf"],
+    ".chat-queue__text",
+  ],
 ])(
   "shows every attachment name when pressed on a phone with text %j",
   async (text, fileNames, target) => {
@@ -217,7 +226,14 @@ it.each([
       mimeType: "application/pdf",
       fileName,
     }));
-    draw([{ id: "files", text, createdAt: 1, attachments: files }]);
+    const item: ChatQueueDisplayItem = {
+      id: "files",
+      text,
+      createdAt: 1,
+      attachments: files,
+      attachmentSummary: fileNames.join(", "),
+    };
+    draw([item]);
     const names = container.querySelector<HTMLElement>(target)!;
     const tooltip = names.closest("openclaw-tooltip")!;
     expect(names.scrollWidth).toBeGreaterThan(names.clientWidth);
