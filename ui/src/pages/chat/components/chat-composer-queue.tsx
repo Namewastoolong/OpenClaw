@@ -668,7 +668,15 @@ function ChatQueueItem(rowProps: {
         />
       ) : (
         <span class="chat-queue__copy">
-          <QueueMessageText raw={item().text} text={text()} mentions={item().mentions} />
+          {item().text.trim() ? (
+            <QueueMessageText raw={item().text} text={text()} mentions={item().mentions} />
+          ) : (
+            <openclaw-tooltip open-on-click prop:content={text()} prop:describe={false}>
+              <button class="chat-queue__names" type="button">
+                <QueueMessageText raw="" text={text()} />
+              </button>
+            </openclaw-tooltip>
+          )}
           <span class="chat-queue__states">
             {attachmentSummary() ? (
               <openclaw-tooltip

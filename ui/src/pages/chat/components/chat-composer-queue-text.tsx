@@ -48,7 +48,11 @@ export function QueueMessageText(props: {
     return result;
   });
   return (
-    <span class="chat-queue__text" title={props.text} ref={createTextOverflow(parts)}>
+    <span
+      class="chat-queue__text"
+      title={props.raw ? props.text : undefined}
+      ref={createTextOverflow(parts)}
+    >
       <For each={parts()}>
         {(part) =>
           typeof part === "string" ? (

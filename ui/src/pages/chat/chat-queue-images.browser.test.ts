@@ -205,18 +205,24 @@ it("uses retained payloads, ignores non-images, and preserves image-only copy", 
   expect(rows[4]!.querySelector(".chat-queue__text")!.textContent).toBe("notes.pdf");
 });
 
-it("shows every attachment name when shortened names are pressed on a phone", async () => {
-  await page.viewport(390, 800);
-  const files = ["hotel.png", "plan.pdf"].map((fileName): ChatAttachment => ({
-    id: fileName,
-    mimeType: "application/pdf",
-    fileName,
-  }));
-  draw([{ id: "files", text: "Review this", createdAt: 1, attachments: files }]);
-  const names = container.querySelector<HTMLElement>(".chat-queue__attachments")!;
-  const tooltip = names.closest("openclaw-tooltip")!;
-  expect(names.scrollWidth).toBeGreaterThan(names.clientWidth);
-  await page.elementLocator(names).click();
-  await expect.poll(() => tooltipSurface(tooltip)?.dataset.phase).toBe("open");
-  expect(tooltipSurface(tooltip)!.textContent).toContain("hotel.png, plan.pdf");
-});
+it.each([
+  ["Review this", ["hotel.png", "plan.pdf"], ".chat-queue__attachments"],
+  ["", ["Hotel booking confirmation.pdf", "Weekend plan with addresses.pdf"], ".chat-queue__text"],
+])(
+  "shows every attachment name when pressed on a phone with text %j",
+  async (text, fileNames, target) => {
+    await page.viewport(390, 800);
+    const files = fileNames.map((fileName): ChatAttachment => ({
+      id: fileName,
+      mimeType: "application/pdf",
+      fileName,
+    }));
+    draw([{ id: "files", text, createdAt: 1, attachments: files }]);
+    const names = container.querySelector<HTMLElement>(target)!;
+    const tooltip = names.closest("openclaw-tooltip")!;
+    expect(names.scrollWidth).toBeGreaterThan(names.clientWidth);
+    await page.elementLocator(names).click();
+    await expect.poll(() => tooltipSurface(tooltip)?.dataset.phase).toBe("open");
+    expect(tooltipSurface(tooltip)!.textContent).toContain(fileNames.join(", "));
+  },
+);
